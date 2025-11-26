@@ -17,11 +17,10 @@ class Database:
         self.login = os.getenv('FSTR_DB_LOGIN')
         self.password = os.getenv('FSTR_DB_PASS')
         self.database = os.getenv('FSTR_DB_NAME')
-        self.conn = None
 
-    def connect(self):
+    def get_connection(self):
         try:
-            self.conn = psycopg2.connect(
+            conn = psycopg2.connect(
                 host=self.host,
                 port=self.port,
                 user=self.login,
@@ -29,31 +28,25 @@ class Database:
                 database=self.database,
                 cursor_factory=RealDictCursor
             )
-            logger.info("Успешное подключение к БД")
-            return True
+            return conn
         except Exception as e:
             logger.error(f"Ошибка подключения к БД: {e}")
-            return False
-
-    def disconnect(self):
-        if self.conn:
-            self.conn.close()
+            return None
 
     def test_connection(self):
-        try:
-            if self.connect():
-                self.disconnect()
-                return True
-            return False
-        except Exception as e:
-            return False
+        conn = self.get_connection()
+        if conn:
+            conn.close()
+            return True
+        return False
 
     def submit_pereval(self, data: Dict[str, Any]):
-        if not self.conn and not self.connect():
+        conn = self.get_connection()
+        if not conn:
             return {"status": 500, "message": "Ошибка подключения к базе данных", "id": None}
 
         try:
-            with self.conn.cursor() as cursor:
+            with conn.cursor() as cursor:
                 user_query = """
                 INSERT INTO users (email, fam, name, otc, phone)
                 VALUES (%(email)s, %(fam)s, %(name)s, %(otc)s, %(phone)s)
@@ -116,12 +109,15 @@ class Database:
                             'data': image['data']
                         })
 
-                self.conn.commit()
+                conn.commit()
                 return {"status": 200, "message": "Отправлено успешно", "id": pereval_id}
 
         except Exception as e:
-            self.conn.rollback()
+            conn.rollback()
+            logger.error(f"Ошибка при добавлении перевала: {e}")
             return {"status": 500, "message": f"Ошибка при выполнении операции: {str(e)}", "id": None}
+        finally:
+            conn.close()
 
     def validate_required_fields(self, data: Dict[str, Any]) -> bool:
         required_fields = ['title', 'add_time', 'user', 'coords', 'level']
